@@ -3,12 +3,13 @@ import 'package:flutter/material.dart';
 class BilloColors {
   const BilloColors._();
 
-  static const paper = Color(0xFFEFE6D4);
+  static const paper = Color(0xFFF5EEDD);
   static const paperDeep = Color(0xFFE3D5B8);
   static const slip = Color(0xFFFFFBF3);
   static const ink = Color(0xFF1C2422);
   static const inkSoft = Color(0xFF5E584E);
-  static const spine = Color(0xFF1E6A58);
+  static const spine = Color(0xFF1E6B55);
+  static const gold = Color(0xFFE8B04A);
   static const spineDark = Color(0xFF11483C);
   static const cream = Color(0xFFF6F1E4);
   static const creamFold = Color(0xFFD5CBB6);

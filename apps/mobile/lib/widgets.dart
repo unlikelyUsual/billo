@@ -1,9 +1,25 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import 'format.dart';
 import 'l10n.dart';
 import 'models.dart';
 import 'theme.dart';
+
+class BilloMark extends StatelessWidget {
+  const BilloMark({super.key, this.size = 28});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return SvgPicture.asset(
+      'assets/brand/billo-icon.svg',
+      width: size,
+      height: size,
+    );
+  }
+}
 
 class FoldMark extends StatelessWidget {
   const FoldMark({super.key, this.size = 28, this.color = BilloColors.cream});
@@ -223,9 +239,12 @@ class PaymentResultView extends StatelessWidget {
   }
 }
 
-Color edgeFor(String bucket, String settlement) {
-  if (settlement == 'payment_pending') return BilloColors.pending;
-  if (settlement == 'payment_failed') return BilloColors.stamp;
-  if (bucket == 'due_soon' || bucket == 'overdue') return BilloColors.stamp;
+Color edgeFor(String bucket, String status) {
+  if (status == 'overdue') return BilloColors.stamp;
+  if (status == 'partial' || status == 'paid_detected') {
+    return const Color(0xFFE8B04A);
+  }
+  if (status == 'paid_manual') return BilloColors.ok;
+  if (bucket == 'due_soon') return BilloColors.stamp;
   return BilloColors.spine;
 }

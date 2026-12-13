@@ -22,6 +22,7 @@ const cardSchema = z
     issuer: z.enum(ISSUER_IDS),
     network: z.enum(['visa', 'mastercard']),
     last4: z.string().regex(/^\d{4}$/),
+    creditLimitSatang: z.number().int().positive().nullable().optional(),
   })
   .strict();
 
@@ -90,6 +91,8 @@ export const fixtureSchema = z
         krungsri: issuerSchema,
         ktc: issuerSchema,
         ttb: issuerSchema,
+        uob: issuerSchema,
+        citi: issuerSchema,
       })
       .strict(),
     cards: z.array(cardSchema).min(1),

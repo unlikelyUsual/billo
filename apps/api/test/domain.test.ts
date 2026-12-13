@@ -4,9 +4,7 @@ import test from 'node:test';
 import {
   addDays,
   assertNoSecrets,
-  batchStatus,
   formatBangkokIso,
-  hashBody,
   isRealDate,
   jsonHasNonIntegerNumber,
   looksLikePan,
@@ -34,14 +32,6 @@ test('timestamps are labeled Asia/Bangkok', () => {
   assert.equal(formatBangkokIso(new Date('2026-11-08T02:00:00.000Z')), '2026-11-08T09:00:00+07:00');
 });
 
-test('batch status treats any pending item as action required', () => {
-  assert.equal(batchStatus(['succeeded', 'succeeded']), 'succeeded');
-  assert.equal(batchStatus(['failed']), 'failed');
-  assert.equal(batchStatus(['succeeded', 'failed']), 'partial');
-  assert.equal(batchStatus(['succeeded', 'pending']), 'action_required');
-  assert.equal(batchStatus(['failed', 'pending']), 'action_required');
-});
-
 test('pan detector ignores last4 and flags full numbers', () => {
   assert.equal(looksLikePan('4412'), false);
   assert.equal(looksLikePan('4111 1111 1111 1111'), true);
@@ -52,12 +42,6 @@ test('pan detector ignores last4 and flags full numbers', () => {
     () => assertNoSecrets({ tokens: 'secret' }),
     (error: unknown) => error instanceof HttpError && error.code === 'secret_field_rejected',
   );
-});
-
-test('sorting statement ids makes the payment hash order-independent', () => {
-  const left = ['stmt_bbl_2026-10-18', 'stmt_kbank_2026-10-25'];
-  const right = ['stmt_kbank_2026-10-25', 'stmt_bbl_2026-10-18'];
-  assert.equal(hashBody({ statementIds: [...left].sort() }), hashBody({ statementIds: [...right].sort() }));
 });
 
 test('marked sample PDF extracts exact satang and other files do not', () => {
@@ -85,17 +69,6 @@ test('marked sample PDF extracts exact satang and other files do not', () => {
   );
   assert.equal(secret.status, 'unavailable');
   if (secret.status === 'unavailable') assert.equal(secret.reason, 'secret_field_rejected');
-});
-
-test('idempotency begin reports in progress until completed', () => {
-  const store = createStore();
-  const hash = hashBody({ statementIds: ['stmt_kbank_2026-10-25'] });
-  assert.equal(store.beginIdempotency('key-progress', hash).type, 'start');
-  assert.equal(store.beginIdempotency('key-progress', hash).type, 'in_progress');
-  store.completeIdempotency('key-progress', 201, { payment: { id: 'pay_x' } });
-  assert.equal(store.beginIdempotency('key-progress', 'other').type, 'conflict');
-  const replay = store.beginIdempotency('key-progress', hash);
-  assert.equal(replay.type, 'replay');
 });
 
 test('app boots the seeded ledger', async () => {

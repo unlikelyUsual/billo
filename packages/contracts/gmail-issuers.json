@@ -1,0 +1,61 @@
+{
+  "missingAfterDays": 3,
+  "issuers": [
+    {
+      "issuer": "kbank",
+      "nameEn": "Kasikorn Bank",
+      "nameTh": "กสิกรไทย",
+      "fromIncludes": ["kasikornbank.com", "kbank.co.th"],
+      "subjectIncludes": ["statement", "e-statement", "ใบแจ้งยอด"]
+    },
+    {
+      "issuer": "scb",
+      "nameEn": "SCB",
+      "nameTh": "ไทยพาณิชย์",
+      "fromIncludes": ["scb.co.th", "scb.com"],
+      "subjectIncludes": ["statement", "e-statement", "ใบแจ้งยอด"]
+    },
+    {
+      "issuer": "bbl",
+      "nameEn": "Bangkok Bank",
+      "nameTh": "กรุงเทพ",
+      "fromIncludes": ["bangkokbank.com", "bangkokbank.co.th"],
+      "subjectIncludes": ["statement", "e-statement", "ใบแจ้งยอด"]
+    },
+    {
+      "issuer": "krungsri",
+      "nameEn": "Krungsri",
+      "nameTh": "กรุงศรี",
+      "fromIncludes": ["krungsri.com", "krungsri.co.th"],
+      "subjectIncludes": ["statement", "e-statement", "ใบแจ้งยอด"]
+    },
+    {
+      "issuer": "ktc",
+      "nameEn": "KTC",
+      "nameTh": "เคทีซี",
+      "fromIncludes": ["ktc.co.th"],
+      "subjectIncludes": ["statement", "e-statement", "ใบแจ้งยอด"]
+    },
+    {
+      "issuer": "ttb",
+      "nameEn": "ttb",
+      "nameTh": "ทีทีบี",
+      "fromIncludes": ["ttb.co.th", "tmb.co.th"],
+      "subjectIncludes": ["statement", "e-statement", "ใบแจ้งยอด"]
+    },
+    {
+      "issuer": "uob",
+      "nameEn": "UOB",
+      "nameTh": "ยูโอบี",
+      "fromIncludes": ["uob.co.th", "uob.com"],
+      "subjectIncludes": ["statement", "e-statement", "ใบแจ้งยอด"]
+    },
+    {
+      "issuer": "citi",
+      "nameEn": "Citi",
+      "nameTh": "ซิตี้",
+      "fromIncludes": ["citibank.com", "citi.com", "citibank.co.th"],
+      "subjectIncludes": ["statement", "e-statement", "ใบแจ้งยอด"]
+    }
+  ]
+}

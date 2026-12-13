@@ -69,7 +69,10 @@ class StatementModel {
     required this.fullDueSatang,
     required this.minDueSatang,
     required this.reviewState,
-    required this.settlementState,
+    required this.status,
+    required this.paidSatang,
+    required this.remainingSatang,
+    this.payments = const [],
     required this.source,
     required this.dueBucket,
   });
@@ -88,13 +91,14 @@ class StatementModel {
   final int fullDueSatang;
   final int minDueSatang;
   final String reviewState;
-  final String settlementState;
+  final String status;
+  final int paidSatang;
+  final int remainingSatang;
+  final List<BillPaymentView> payments;
   final String source;
   final String dueBucket;
 
-  bool get selectable =>
-      reviewState == 'confirmed' &&
-      (settlementState == 'open' || settlementState == 'payment_failed');
+  bool get canMarkPaid => remainingSatang > 0 && reviewState == 'confirmed';
 
   String issuerName(String locale) =>
       locale == 'th' ? issuerNameTh : issuerNameEn;
@@ -115,7 +119,14 @@ class StatementModel {
       fullDueSatang: _int(json['fullDueSatang']),
       minDueSatang: _int(json['minDueSatang']),
       reviewState: json['reviewState'] as String,
-      settlementState: json['settlementState'] as String,
+      status: json['status'] as String? ?? 'open',
+      paidSatang: json['paidSatang'] is int ? json['paidSatang'] as int : 0,
+      remainingSatang: json['remainingSatang'] is int
+          ? json['remainingSatang'] as int
+          : _int(json['fullDueSatang']),
+      payments: (json['payments'] as List<dynamic>? ?? const [])
+          .map((item) => BillPaymentView.fromJson(item as Map<String, dynamic>))
+          .toList(),
       source: json['source'] as String,
       dueBucket: json['dueBucket'] as String,
     );
@@ -238,16 +249,16 @@ class SimulatorIssuer {
 }
 
 class MetaModel {
-  const MetaModel({required this.today, required this.simulator});
+  const MetaModel({required this.today, required this.issuers});
 
   final String today;
-  final List<SimulatorIssuer> simulator;
+  final List<SimulatorIssuer> issuers;
 
   factory MetaModel.fromJson(Map<String, dynamic> json) {
-    final simulator = (json['simulator'] as List<dynamic>)
+    final issuers = (json['issuers'] as List<dynamic>? ?? const [])
         .map((item) => SimulatorIssuer.fromJson(item as Map<String, dynamic>))
         .toList();
-    return MetaModel(today: json['today'] as String, simulator: simulator);
+    return MetaModel(today: json['today'] as String, issuers: issuers);
   }
 }
 
@@ -322,6 +333,251 @@ class PdfImportResult {
   final String status;
   final String? message;
   final StatementModel? statement;
+}
+
+class GmailAlert {
+  const GmailAlert({
+    required this.issuer,
+    required this.last4,
+    required this.cycle,
+  });
+
+  final String issuer;
+  final String last4;
+  final String cycle;
+
+  factory GmailAlert.fromJson(Map<String, dynamic> json) {
+    return GmailAlert(
+      issuer: json['issuer'] as String,
+      last4: json['last4'] as String,
+      cycle: json['cycle'] as String,
+    );
+  }
+}
+
+class GmailStatus {
+  const GmailStatus({
+    required this.configured,
+    required this.connected,
+    required this.email,
+    required this.passwordIssuers,
+    required this.alerts,
+  });
+
+  final bool configured;
+  final bool connected;
+  final String? email;
+  final List<String> passwordIssuers;
+  final List<GmailAlert> alerts;
+
+  static const disconnected = GmailStatus(
+    configured: false,
+    connected: false,
+    email: null,
+    passwordIssuers: [],
+    alerts: [],
+  );
+
+  factory GmailStatus.fromJson(Map<String, dynamic> json) {
+    final alerts = (json['alerts'] as List<dynamic>? ?? const [])
+        .map((item) => GmailAlert.fromJson(item as Map<String, dynamic>))
+        .toList();
+    final issuers = (json['passwordIssuers'] as List<dynamic>? ?? const [])
+        .map((item) => item as String)
+        .toList();
+    return GmailStatus(
+      configured: json['configured'] as bool? ?? false,
+      connected: json['connected'] as bool? ?? false,
+      email: json['email'] as String?,
+      passwordIssuers: issuers,
+      alerts: alerts,
+    );
+  }
+}
+
+class BillPaymentView {
+  const BillPaymentView({
+    required this.id,
+    required this.kind,
+    required this.state,
+    required this.amountSatang,
+    required this.paidOn,
+    required this.gmailMessageId,
+  });
+  final String id;
+  final String kind;
+  final String state;
+  final int amountSatang;
+  final String paidOn;
+  final String? gmailMessageId;
+  factory BillPaymentView.fromJson(Map<String, dynamic> json) =>
+      BillPaymentView(
+        id: json['id'] as String,
+        kind: json['kind'] as String? ?? 'manual',
+        state: json['state'] as String? ?? 'applied',
+        amountSatang: json['amountSatang'] as int? ?? 0,
+        paidOn: json['paidOn'] as String? ?? '',
+        gmailMessageId: json['gmailMessageId'] as String?,
+      );
+}
+
+class PossiblePayment {
+  const PossiblePayment({
+    required this.id,
+    required this.issuer,
+    required this.last4,
+    required this.amountSatang,
+    required this.paidOn,
+    required this.candidateStatementIds,
+  });
+
+  final String id;
+  final String? issuer;
+  final String? last4;
+  final int? amountSatang;
+  final String? paidOn;
+  final List<String> candidateStatementIds;
+
+  factory PossiblePayment.fromJson(Map<String, dynamic> json) {
+    return PossiblePayment(
+      id: json['id'] as String,
+      issuer: json['issuer'] as String?,
+      last4: json['last4'] as String?,
+      amountSatang: json['amountSatang'] is int
+          ? json['amountSatang'] as int
+          : null,
+      paidOn: json['paidOn'] as String?,
+      candidateStatementIds:
+          (json['candidateStatementIds'] as List<dynamic>? ?? const [])
+              .map((item) => item as String)
+              .toList(),
+    );
+  }
+}
+
+class Insights {
+  const Insights({
+    required this.outstandingSatang,
+    required this.dueThisMonthSatang,
+    required this.paidSatang,
+    required this.unpaidSatang,
+    required this.onTimeRate,
+    required this.months,
+    required this.perCard,
+    required this.upcoming,
+  });
+
+  final int outstandingSatang;
+  final int dueThisMonthSatang;
+  final int paidSatang;
+  final int unpaidSatang;
+  final double? onTimeRate;
+  final List<MonthTotal> months;
+  final List<CardShare> perCard;
+  final List<UpcomingDue> upcoming;
+
+  factory Insights.fromJson(Map<String, dynamic> json) {
+    final cycle = json['cycle'] as Map<String, dynamic>? ?? const {};
+    return Insights(
+      outstandingSatang: json['outstandingSatang'] as int? ?? 0,
+      dueThisMonthSatang: json['dueThisMonthSatang'] as int? ?? 0,
+      paidSatang: cycle['paidSatang'] as int? ?? 0,
+      unpaidSatang: cycle['unpaidSatang'] as int? ?? 0,
+      onTimeRate: json['onTimeRate'] == null
+          ? null
+          : (json['onTimeRate'] as num).toDouble(),
+      months: (json['months'] as List<dynamic>? ?? const [])
+          .map((item) => MonthTotal.fromJson(item as Map<String, dynamic>))
+          .toList(),
+      perCard: (json['perCard'] as List<dynamic>? ?? const [])
+          .map((item) => CardShare.fromJson(item as Map<String, dynamic>))
+          .toList(),
+      upcoming: (json['upcoming'] as List<dynamic>? ?? const [])
+          .map((item) => UpcomingDue.fromJson(item as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+}
+
+class MonthTotal {
+  const MonthTotal({required this.month, required this.satang});
+  final String month;
+  final int satang;
+  factory MonthTotal.fromJson(Map<String, dynamic> json) => MonthTotal(
+    month: json['month'] as String,
+    satang: json['satang'] as int? ?? 0,
+  );
+}
+
+class CardShare {
+  const CardShare({
+    required this.last4,
+    required this.issuerNameEn,
+    required this.outstandingSatang,
+    required this.share,
+  });
+  final String last4;
+  final String issuerNameEn;
+  final int outstandingSatang;
+  final double share;
+  factory CardShare.fromJson(Map<String, dynamic> json) => CardShare(
+    last4: json['last4'] as String? ?? '',
+    issuerNameEn: json['issuerNameEn'] as String? ?? '',
+    outstandingSatang: json['outstandingSatang'] as int? ?? 0,
+    share: (json['share'] as num?)?.toDouble() ?? 0,
+  );
+}
+
+class UpcomingDue {
+  const UpcomingDue({
+    required this.dueDate,
+    required this.remainingSatang,
+    required this.last4,
+    required this.status,
+  });
+  final String dueDate;
+  final int remainingSatang;
+  final String last4;
+  final String status;
+  factory UpcomingDue.fromJson(Map<String, dynamic> json) => UpcomingDue(
+    dueDate: json['dueDate'] as String,
+    remainingSatang: json['remainingSatang'] as int? ?? 0,
+    last4: json['last4'] as String? ?? '',
+    status: json['status'] as String? ?? 'open',
+  );
+}
+
+class SyncReport {
+  const SyncReport({
+    required this.created,
+    required this.duplicates,
+    required this.unparsed,
+    required this.needsPassword,
+    required this.badPassword,
+    required this.alerts,
+  });
+
+  final int created;
+  final int duplicates;
+  final int unparsed;
+  final List<String> needsPassword;
+  final List<String> badPassword;
+  final int alerts;
+
+  factory SyncReport.fromJson(Map<String, dynamic> json) {
+    List<String> strings(String key) =>
+        (json[key] as List<dynamic>? ?? const [])
+            .map((item) => item as String)
+            .toList();
+    return SyncReport(
+      created: json['created'] as int? ?? 0,
+      duplicates: json['duplicates'] as int? ?? 0,
+      unparsed: json['unparsed'] as int? ?? 0,
+      needsPassword: strings('needsPassword'),
+      badPassword: strings('badPassword'),
+      alerts: json['alerts'] as int? ?? 0,
+    );
+  }
 }
 
 class StatementPatch {

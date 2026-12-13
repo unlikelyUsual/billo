@@ -124,15 +124,6 @@ test('sample import is editable, validated, and duplicate-aware', async () => {
   assert.equal(patched.statusCode, 200);
   assert.equal(patched.json().statement.fullDueSatang, 1600000);
 
-  const blocked = await app.inject({
-    method: 'POST',
-    url: '/v1/payments',
-    headers: { 'idempotency-key': 'needs-review-pay' },
-    payload: { statementIds: [statement.id] },
-  });
-  assert.equal(blocked.statusCode, 409);
-  assert.equal(blocked.json().error.code, 'statement_not_payable');
-
   const confirmed = await app.inject({
     method: 'POST',
     url: `/v1/statements/${statement.id}/confirm`,
@@ -151,78 +142,19 @@ test('sample import is editable, validated, and duplicate-aware', async () => {
   await app.close();
 });
 
-test('payments are scripted per issuer and idempotent', async () => {
-  const app = buildApp({ clock: () => new Date('2026-11-08T02:00:00.000Z') });
-  const ids = ['stmt_kbank_2026-10-25', 'stmt_bbl_2026-10-18', 'stmt_krungsri_2026-10-28'];
-  const first = await pay(app, [ids[2]!, ids[0]!, ids[1]!], 'pay-mixed-001');
-  assert.equal(first.statusCode, 201);
-  assert.equal(first.headers['idempotency-replay'], 'false');
-  const payment = first.body.payment as {
-    batchStatus: string;
-    autoRetry: boolean;
-    createdAt: string;
-    items: Array<{ issuer: string; status: string }>;
-  };
-  assert.equal(payment.autoRetry, false);
-  assert.equal(payment.batchStatus, 'action_required');
-  assert.equal(payment.createdAt, '2026-11-08T09:00:00+07:00');
-  const byIssuer = Object.fromEntries(payment.items.map((item) => [item.issuer, item.status]));
-  assert.equal(byIssuer.kbank, 'succeeded');
-  assert.equal(byIssuer.bbl, 'failed');
-  assert.equal(byIssuer.krungsri, 'pending');
-
-  const replay = await pay(app, ids, 'pay-mixed-001');
-  assert.equal(replay.statusCode, 201);
-  assert.equal(replay.headers['idempotency-replay'], 'true');
-  assert.deepEqual(replay.body, first.body);
-
-  const conflict = await pay(app, ['stmt_scb_2026-10-20'], 'pay-mixed-001');
-  assert.equal(conflict.statusCode, 409);
-  assert.equal((conflict.body.error as { code: string }).code, 'idempotency_conflict');
-
-  const home = (await app.inject({ method: 'GET', url: '/v1/home' })).json();
-  assert.equal(home.totals.openFullDueSatang, 9752350 - 4285000 - 2334500);
-  assert.equal(home.totals.pendingFullDueSatang, 2334500);
-  const bbl = home.bills.find((bill: { id: string }) => bill.id === 'stmt_bbl_2026-10-18');
-  assert.equal(bbl.settlementState, 'payment_failed');
-
-  const againPending = await pay(app, ['stmt_krungsri_2026-10-28'], 'pay-krungsri-again');
-  assert.equal(againPending.statusCode, 409);
-  assert.equal((againPending.body.error as { code: string }).code, 'statement_not_payable');
-
-  const retried = await app.inject({ method: 'POST', url: `/v1/payments/${(first.body.payment as { id: string }).id}/retry` });
-  assert.equal(retried.statusCode, 409);
-  assert.equal(retried.json().error.code, 'no_auto_retry');
-  const still = (await app.inject({ method: 'GET', url: `/v1/payments/${(first.body.payment as { id: string }).id}` })).json();
-  assert.deepEqual(still.payment, first.body.payment);
-
-  const failedAgain = await pay(app, ['stmt_bbl_2026-10-18'], 'pay-bbl-again');
-  assert.equal(failedAgain.statusCode, 201);
-  const failedItem = (failedAgain.body.payment as { items: Array<{ status: string }> }).items[0];
-  assert.equal(failedItem?.status, 'failed');
-  await app.close();
-});
-
-test('a rejected payment does not settle the valid bill in the same request', async () => {
+test('marking a bill paid is manual and can be undone', async () => {
   const app = buildApp();
-  const response = await pay(app, ['stmt_kbank_2026-10-25', 'stmt_ktc_2026-10-15'], 'pay-atomic-001');
-  assert.equal(response.statusCode, 409);
-  const home = (await app.inject({ method: 'GET', url: '/v1/home' })).json();
-  const kbank = home.bills.find((bill: { id: string }) => bill.id === 'stmt_kbank_2026-10-25');
-  assert.equal(kbank.settlementState, 'open');
-  assert.equal(home.totals.openFullDueSatang, 9752350);
-  await app.close();
-});
-
-test('missing idempotency key is rejected', async () => {
-  const app = buildApp();
-  const response = await app.inject({
+  const marked = await app.inject({
     method: 'POST',
-    url: '/v1/payments',
-    payload: { statementIds: ['stmt_scb_2026-10-20'] },
+    url: '/v1/statements/stmt_scb_2026-10-20/mark-paid',
+    payload: { amountSatang: 1567800, paidOn: '2026-11-08' },
   });
-  assert.equal(response.statusCode, 400);
-  assert.equal(response.json().error.code, 'idempotency_key_required');
+  assert.equal(marked.statusCode, 200);
+  assert.equal(marked.json().statement.status, 'paid_manual');
+  const home = (await app.inject({ method: 'GET', url: '/v1/home' })).json();
+  assert.equal(home.totals.openFullDueSatang, 9752350 - 1567800);
+  const undone = await app.inject({ method: 'POST', url: '/v1/statements/stmt_scb_2026-10-20/undo-paid' });
+  assert.equal(undone.json().statement.status, 'open');
   await app.close();
 });
 
@@ -274,16 +206,14 @@ test('reset restores the seed', async () => {
   const app = buildApp();
   await app.inject({
     method: 'POST',
-    url: '/v1/payments',
-    headers: { 'idempotency-key': 'pay-before-reset' },
-    payload: { statementIds: ['stmt_scb_2026-10-20'] },
+    url: '/v1/statements/stmt_scb_2026-10-20/mark-paid',
+    payload: { amountSatang: 100 },
   });
   const reset = await app.inject({ method: 'POST', url: '/v1/demo/reset' });
   assert.equal(reset.statusCode, 200);
   const home = (await app.inject({ method: 'GET', url: '/v1/home' })).json();
   assert.equal(home.totals.openFullDueSatang, 9752350);
-  const history = (await app.inject({ method: 'GET', url: '/v1/payments' })).json();
-  assert.equal(history.payments.length, 1);
-  assert.equal(history.payments[0].id, 'pay_seed_kbank_sep');
+  const historical = await app.inject({ method: 'GET', url: '/v1/statements/stmt_kbank_2026-09-25' });
+  assert.equal(historical.json().statement.status, 'paid_manual');
   await app.close();
 });

@@ -103,18 +103,29 @@ class L10n {
     }
   }
 
-  String settlementLabel(String state) {
+  String statusLabel(String state) {
     switch (state) {
-      case 'settled':
-        return settled;
-      case 'payment_pending':
-        return pending;
-      case 'payment_failed':
-        return failed;
+      case 'paid_manual':
+        return isThai ? 'จ่ายแล้ว (บันทึกเอง)' : 'Paid · you marked it';
+      case 'paid_detected':
+        return isThai ? 'จ่ายแล้ว (จากอีเมล)' : 'Paid · seen in email';
+      case 'partial':
+        return isThai ? 'จ่ายบางส่วน' : 'Partly paid';
+      case 'overdue':
+        return isThai ? 'เลยกำหนด' : 'Overdue';
       default:
         return open;
     }
   }
+
+  String get markPaid => isThai ? 'บันทึกว่าจ่ายแล้ว' : 'Mark as paid';
+  String get undoPaid => isThai ? 'เลิกบันทึก' : 'Undo';
+  String get rejectDetection => isThai ? 'ไม่ใช่รายการนี้' : 'Not this payment';
+  String get insights => isThai ? 'สรุป' : 'Insights';
+  String get outstanding => isThai ? 'ยอดค้าง' : 'Outstanding';
+  String get dueThisMonth => isThai ? 'ครบกำหนดเดือนนี้' : 'Due this month';
+  String get onTime => isThai ? 'จ่ายตรงเวลา' : 'On time';
+  String get possiblePayment => isThai ? 'อาจเป็นการจ่าย' : 'Possible payment';
 
   String outcomeNote(String status) {
     switch (status) {
@@ -127,6 +138,41 @@ class L10n {
     }
   }
 
+  String get signInWithGoogle =>
+      isThai ? 'เข้าสู่ระบบด้วย Google' : 'Sign in with Google';
+  String get signInSubtitle => isThai
+      ? 'เข้าสู่ระบบเพื่อเก็บบิลในบัญชีของคุณ แล้วเชื่อม Gmail เพื่ออ่านใบแจ้งยอด'
+      : 'Sign in to keep bills on your account, then connect Gmail to read statements.';
+  String get signInFailed =>
+      isThai ? 'เข้าสู่ระบบไม่สำเร็จ' : 'Sign-in failed.';
+  String get authNotConfigured => isThai
+      ? 'ยังไม่ได้ตั้ง Supabase ใช้โหมดเดโมได้ชั่วคราว'
+      : 'Supabase is not configured yet. You can continue in demo mode.';
+  String get continueDemo => isThai ? 'ใช้โหมดเดโม' : 'Continue in demo mode';
+  String get signOut => isThai ? 'ออกจากระบบ' : 'Sign out';
+  String get signedInAs => isThai ? 'เข้าสู่ระบบแล้ว' : 'Signed in as';
+  String get connectGmail => isThai ? 'เชื่อม Gmail' : 'Connect Gmail';
+  String get disconnectGmail =>
+      isThai ? 'เลิกเชื่อม Gmail' : 'Disconnect Gmail';
+  String get syncNow => isThai ? 'ซิงก์ตอนนี้' : 'Sync now';
+  String get connectedAs => isThai ? 'เชื่อมแล้วในชื่อ' : 'Connected as';
+  String get gmailDisconnected => isThai
+      ? 'ยังไม่ได้เชื่อม Gmail'
+      : 'Gmail is not connected on this profile';
+  String get gmailNotConfigured => isThai
+      ? 'ยังไม่ได้ตั้ง client id ของ Google ดู docs/gmail-setup.md'
+      : 'Google client ids are not set yet. See docs/gmail-setup.md.';
+  String get gmailCancelled =>
+      isThai ? 'ยกเลิกการเชื่อม' : 'Gmail connection was cancelled.';
+  String get pdfPasswordTitle =>
+      isThai ? 'รหัสเปิด PDF ของแต่ละธนาคาร' : 'Statement PDF password by bank';
+  String get pdfPasswordHelp => isThai
+      ? 'หลายธนาคารล็อค PDF รหัสนี้ถูกเข้ารหัสไว้ที่เซิร์ฟเวอร์ และไม่ถูกส่งกลับมาแสดง'
+      : 'Many Thai banks lock the PDF. The password is encrypted on the server and is not shown again.';
+  String get passwordSaved => isThai ? 'บันทึกรหัสแล้ว' : 'Password saved';
+  String get statementMissing =>
+      isThai ? 'ยังไม่เห็นใบแจ้งยอดรอบนี้' : 'Statement missing this cycle';
+  String get fromGmail => isThai ? 'จาก Gmail' : 'From Gmail';
   String get gmailTitle =>
       isThai ? 'Gmail ยังไม่เชื่อม' : 'Gmail is not connected';
   String get gmailBody => isThai

@@ -63,7 +63,7 @@ class ScriptedApi implements BilloApi {
 
   @override
   Future<MetaModel> meta() async =>
-      const MetaModel(today: '2026-11-08', simulator: []);
+      const MetaModel(today: '2026-11-08', issuers: []);
 
   @override
   Future<HomeModel> home() async => homeModel;
@@ -72,7 +72,38 @@ class ScriptedApi implements BilloApi {
   Future<List<CardModel>> cards() async => const [];
 
   @override
-  Future<List<PaymentModel>> payments() async => const [];
+  Future<Insights> insights() async => const Insights(
+    outstandingSatang: 9752350,
+    dueThisMonthSatang: 5175050,
+    paidSatang: 0,
+    unpaidSatang: 9752350,
+    onTimeRate: null,
+    months: [],
+    perCard: [],
+    upcoming: [],
+  );
+
+  @override
+  Future<List<PossiblePayment>> possiblePayments() async => const [];
+
+  @override
+  Future<StatementModel> markPaid(
+    String id, {
+    int? amountSatang,
+    String? paidOn,
+  }) => statement(id);
+
+  @override
+  Future<StatementModel> undoPaid(String id) => statement(id);
+
+  @override
+  Future<void> confirmPossible(String id, String statementId) async {}
+
+  @override
+  Future<void> rejectPossible(String id) async {}
+
+  @override
+  Future<void> rejectDetection(String id) async {}
 
   @override
   Future<List<SampleModel>> samples() async => const [];
@@ -97,11 +128,29 @@ class ScriptedApi implements BilloApi {
       throw UnimplementedError();
 
   @override
-  Future<PaymentModel> pay(List<String> statementIds, String idempotencyKey) =>
-      throw UnimplementedError();
+  Future<void> reset() async {}
 
   @override
-  Future<void> reset() async {}
+  Future<GmailStatus> gmailStatus() async => GmailStatus.disconnected;
+
+  @override
+  Future<void> connectGmail(String serverAuthCode) async {}
+
+  @override
+  Future<void> disconnectGmail() async {}
+
+  @override
+  Future<void> saveIssuerPassword(String issuer, String pdfPassword) async {}
+
+  @override
+  Future<SyncReport> syncGmail() async => const SyncReport(
+    created: 0,
+    duplicates: 0,
+    unparsed: 0,
+    needsPassword: [],
+    badPassword: [],
+    alerts: 0,
+  );
 }
 
 StatementModel _bill(
@@ -113,7 +162,7 @@ StatementModel _bill(
   String due,
   int full,
   String review,
-  String settlement,
+  String status,
   String bucket,
 ) {
   return StatementModel(
@@ -131,7 +180,9 @@ StatementModel _bill(
     fullDueSatang: full,
     minDueSatang: 100,
     reviewState: review,
-    settlementState: settlement,
+    status: status,
+    paidSatang: 0,
+    remainingSatang: full,
     source: 'seed',
     dueBucket: bucket,
   );

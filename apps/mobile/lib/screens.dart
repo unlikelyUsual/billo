@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'app.dart';
 import 'controller.dart';
 import 'format.dart';
+import 'gmail_page.dart';
 import 'models.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -23,7 +24,7 @@ class HomePage extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const FoldMark(),
+                  const BilloMark(),
                   const SizedBox(width: 10),
                   const Text(
                     'Billo',
@@ -106,18 +107,10 @@ class HomePage extends StatelessWidget {
           spacing: 4,
           children: [
             TextButton(
-              onPressed: controller.selectPayable,
-              child: Text(l10n.selectPayable),
-            ),
-            TextButton(
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const ImportPage()),
               ),
               child: Text(l10n.import),
-            ),
-            TextButton(
-              onPressed: controller.clearSelection,
-              child: Text(l10n.clear),
             ),
           ],
         ),
@@ -171,7 +164,7 @@ class _BillSlip extends StatelessWidget {
                 children: [
                   Container(
                     width: 6,
-                    color: edgeFor(bill.dueBucket, bill.settlementState),
+                    color: edgeFor(bill.dueBucket, bill.status),
                   ),
                   Expanded(
                     child: Padding(
@@ -199,13 +192,8 @@ class _BillSlip extends StatelessWidget {
                                 color: BilloColors.inkSoft,
                               ),
                               StatusPill(
-                                label: l10n.settlementLabel(
-                                  bill.settlementState,
-                                ),
-                                color: edgeFor(
-                                  bill.dueBucket,
-                                  bill.settlementState,
-                                ),
+                                label: l10n.statusLabel(bill.status),
+                                color: edgeFor(bill.dueBucket, bill.status),
                               ),
                             ],
                           ),
@@ -219,15 +207,9 @@ class _BillSlip extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         MoneyText(
-                          bill.fullDueSatang,
+                          bill.remainingSatang,
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
-                        if (bill.selectable)
-                          Checkbox(
-                            key: Key('select_${bill.id}'),
-                            value: controller.selected.contains(bill.id),
-                            onChanged: (_) => controller.toggle(bill.id),
-                          ),
                       ],
                     ),
                   ),
@@ -253,7 +235,7 @@ class CardsPage extends StatelessWidget {
         FolderHeader(
           child: Row(
             children: [
-              const FoldMark(size: 22),
+              const BilloMark(size: 22),
               const SizedBox(width: 8),
               Text(
                 l10n.yourCards,
@@ -317,49 +299,107 @@ class CardsPage extends StatelessWidget {
   }
 }
 
-class ActivityPage extends StatelessWidget {
-  const ActivityPage({super.key});
+class InsightsPage extends StatelessWidget {
+  const InsightsPage({super.key});
 
   @override
   Widget build(BuildContext context) {
     final controller = BilloScope.of(context);
     final l10n = controller.t;
+    final insights = controller.insights;
     return Column(
       children: [
         FolderHeader(
-          child: Text(
-            l10n.activity,
-            style: const TextStyle(
-              color: BilloColors.cream,
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-            ),
+          child: Row(
+            children: [
+              const BilloMark(),
+              const SizedBox(width: 8),
+              Text(
+                l10n.insights,
+                style: const TextStyle(
+                  color: BilloColors.cream,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
           ),
         ),
         Expanded(
-          child: controller.payments.isEmpty
+          child: insights == null
               ? Center(
-                  child: Text(
-                    controller.loading ? l10n.loading : l10n.emptyActivity,
-                  ),
+                  child: Text(controller.loading ? l10n.loading : l10n.apiDown),
                 )
               : ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
                     DemoBanner(text: l10n.demoBanner, compact: true),
                     const SizedBox(height: 12),
-                    for (final payment in controller.payments)
-                      ListTile(
-                        tileColor: BilloColors.slip,
-                        title: Text(payment.batchStatus),
-                        subtitle: Text(payment.createdAt),
-                        trailing: MoneyText(payment.totalSatang),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => PaymentResultPage(payment: payment),
-                          ),
+                    Text(
+                      l10n.outstanding,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    MoneyText(
+                      insights.outstandingSatang,
+                      key: const Key('outstanding'),
+                      style: const TextStyle(
+                        fontSize: 32,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      '${l10n.dueThisMonth} ${formatSatang(insights.dueThisMonthSatang)}',
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '${l10n.onTime}: ${insights.onTimeRate == null ? '—' : '${(insights.onTimeRate! * 100).round()}%'}',
+                    ),
+                    const SizedBox(height: 16),
+                    for (final month in insights.months)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Row(
+                          children: [
+                            SizedBox(width: 72, child: Text(month.month)),
+                            Expanded(
+                              child: FractionallySizedBox(
+                                alignment: Alignment.centerLeft,
+                                widthFactor:
+                                    insights.months
+                                            .map((item) => item.satang)
+                                            .fold<int>(
+                                              1,
+                                              (max, value) =>
+                                                  value > max ? value : max,
+                                            ) ==
+                                        0
+                                    ? 0
+                                    : (month.satang /
+                                              insights.months
+                                                  .map((item) => item.satang)
+                                                  .fold<int>(
+                                                    1,
+                                                    (max, value) => value > max
+                                                        ? value
+                                                        : max,
+                                                  ))
+                                          .clamp(0, 1),
+                                child: Container(
+                                  height: 14,
+                                  color: const Color(0xFF1E6B55),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
+                    const SizedBox(height: 12),
+                    for (final card in insights.perCard)
+                      Text(
+                        '${card.issuerNameEn} ${card.last4} · ${(card.share * 100).round()}%',
+                      ),
+                    for (final due in insights.upcoming)
+                      Text('${due.last4} · ${due.dueDate} · ${due.status}'),
                   ],
                 ),
         ),
@@ -423,6 +463,7 @@ class StatementPage extends StatelessWidget {
             style: Theme.of(context).textTheme.headlineSmall,
           ),
           Text('${current.network} · ${l10n.ending} ${current.last4}'),
+          if (current.source == 'gmail') Text(l10n.fromGmail),
           const SizedBox(height: 12),
           MoneyText(
             current.fullDueSatang,
@@ -451,14 +492,32 @@ class StatementPage extends StatelessWidget {
               ),
               child: Text(l10n.needsReview),
             ),
-          if (current.selectable)
+          if (current.canMarkPaid)
+            FilledButton(
+              onPressed: controller.busy
+                  ? null
+                  : () => controller.markPaid(current.id),
+              child: Text(l10n.markPaid),
+            ),
+          if (current.status == 'paid_manual')
             OutlinedButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => PayPage(bills: [current]),
-                ),
+              onPressed: controller.busy
+                  ? null
+                  : () => controller.undoPaid(current.id),
+              child: Text(l10n.undoPaid),
+            ),
+          for (final payment in current.payments.where(
+            (item) => item.state == 'applied' && item.kind == 'detected',
+          ))
+            ListTile(
+              title: Text(l10n.statusLabel('paid_detected')),
+              subtitle: Text(payment.gmailMessageId ?? payment.paidOn),
+              trailing: TextButton(
+                onPressed: controller.busy
+                    ? null
+                    : () => controller.rejectDetection(payment.id),
+                child: Text(l10n.rejectDetection),
               ),
-              child: Text(l10n.reviewPayment),
             ),
         ],
       ),
@@ -653,92 +712,6 @@ class ImportPage extends StatelessWidget {
   }
 }
 
-class PayPage extends StatelessWidget {
-  const PayPage({super.key, required this.bills});
-
-  final List<StatementModel> bills;
-
-  @override
-  Widget build(BuildContext context) {
-    final controller = BilloScope.of(context);
-    final l10n = controller.t;
-    final total = bills.fold<int>(0, (sum, bill) => sum + bill.fullDueSatang);
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.reviewPayment)),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          DemoBanner(text: l10n.demoBanner),
-          const SizedBox(height: 12),
-          Text(l10n.payFull),
-          Text(l10n.scripted),
-          const SizedBox(height: 12),
-          for (final bill in bills)
-            ListTile(
-              tileColor: BilloColors.slip,
-              title: Text(bill.issuerName(controller.localeCode)),
-              subtitle: Text(bill.last4),
-              trailing: MoneyText(bill.fullDueSatang),
-            ),
-          const SizedBox(height: 8),
-          MoneyText(
-            total,
-            style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            l10n.simulator,
-            style: const TextStyle(fontWeight: FontWeight.w800),
-          ),
-          for (final issuer
-              in controller.meta?.simulator ?? const <SimulatorIssuer>[])
-            Text('${issuer.name(controller.localeCode)} · ${issuer.outcome}'),
-          const SizedBox(height: 16),
-          FilledButton(
-            onPressed: controller.busy
-                ? null
-                : () async {
-                    final payment = await controller.pay(
-                      bills.map((bill) => bill.id).toList(),
-                    );
-                    if (!context.mounted || payment == null) return;
-                    await Navigator.of(context).pushReplacement(
-                      MaterialPageRoute<void>(
-                        builder: (_) => PaymentResultPage(payment: payment),
-                      ),
-                    );
-                  },
-            child: Text(l10n.simulate),
-          ),
-          if (controller.errorMessage != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                controller.errorMessage!,
-                style: const TextStyle(color: BilloColors.stamp),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class PaymentResultPage extends StatelessWidget {
-  const PaymentResultPage({super.key, required this.payment});
-
-  final PaymentModel payment;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = BilloScope.of(context).t;
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.result)),
-      body: PaymentResultView(payment: payment, l10n: l10n),
-    );
-  }
-}
-
 class AboutPage extends StatelessWidget {
   const AboutPage({super.key});
 
@@ -759,11 +732,31 @@ class AboutPage extends StatelessWidget {
           ),
           const LocaleSwitch(),
           const SizedBox(height: 16),
+          if (controller.auth.signedIn) ...[
+            Text(
+              '${l10n.signedInAs} ${controller.auth.email ?? controller.auth.userId}',
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: controller.busy ? null : controller.signOut,
+              child: Text(l10n.signOut),
+            ),
+            const SizedBox(height: 16),
+          ],
           Text(
             l10n.gmailTitle,
             style: const TextStyle(fontWeight: FontWeight.w800),
           ),
           Text(l10n.gmailBody),
+          const SizedBox(height: 8),
+          FilledButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => GmailPage(auth: controller.gmailAuth),
+              ),
+            ),
+            child: Text(l10n.connectGmail),
+          ),
           const SizedBox(height: 12),
           Text(
             l10n.billTitle,

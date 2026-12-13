@@ -1,32 +1,68 @@
-import 'dart:math';
-
 import 'package:flutter/foundation.dart';
 
 import 'api.dart';
+import 'auth.dart';
+import 'gmail_auth.dart';
 import 'l10n.dart';
 import 'models.dart';
 
 class BilloController extends ChangeNotifier {
-  BilloController(this.api, {this.localeCode = 'en'});
+  BilloController(
+    this.api, {
+    this.gmailAuth = const DisabledGmailAuth(),
+    BilloAuth? auth,
+    this.localeCode = 'en',
+    this.requireAuth = false,
+  }) : auth = auth ?? DisabledBilloAuth();
 
   final BilloApi api;
+  final GmailAuth gmailAuth;
+  final BilloAuth auth;
+  /// When true and Supabase is configured, show login until signed in.
+  final bool requireAuth;
   String localeCode;
   L10n get t => L10n(localeCode);
 
+  bool demoBypass = false;
   bool loading = true;
   bool busy = false;
   String? errorMessage;
   HomeModel? home;
   MetaModel? meta;
   List<CardModel> cards = const [];
-  List<PaymentModel> payments = const [];
   List<SampleModel> samples = const [];
+  Insights? insights;
+  List<PossiblePayment> possibles = const [];
+  GmailStatus gmail = GmailStatus.disconnected;
   final Set<String> selected = {};
   String? pdfMessage;
   bool pdfUnavailable = false;
-  String? _payKey;
-  String? _payFingerprint;
   bool _disposed = false;
+
+  bool get needsLogin =>
+      requireAuth && auth.configured && !auth.signedIn && !demoBypass;
+
+  void continueAsDemo() {
+    demoBypass = true;
+    _notify();
+  }
+
+  Future<void> onSignedIn() async {
+    if (api is HttpBilloApi && auth.userId != null) {
+      (api as HttpBilloApi).userId = auth.userId!;
+    }
+    demoBypass = false;
+    await refresh();
+  }
+
+  Future<void> signOut() async {
+    await auth.signOut();
+    demoBypass = false;
+    home = null;
+    cards = const [];
+    gmail = GmailStatus.disconnected;
+    _notify();
+  }
 
   Future<void> refresh() async {
     try {
@@ -34,20 +70,23 @@ class BilloController extends ChangeNotifier {
         api.meta(),
         api.home(),
         api.cards(),
-        api.payments(),
         api.samples(),
+        api.insights(),
+        api.possiblePayments(),
       ]);
       meta = results[0] as MetaModel;
       home = results[1] as HomeModel;
       cards = results[2] as List<CardModel>;
-      payments = results[3] as List<PaymentModel>;
-      samples = results[4] as List<SampleModel>;
-      selected.removeWhere(
-        (id) =>
-            !(home?.bills.any((bill) => bill.id == id && bill.selectable) ??
-                false),
-      );
+      samples = results[3] as List<SampleModel>;
+      insights = results[4] as Insights;
+      possibles = results[5] as List<PossiblePayment>;
+      selected.clear();
       errorMessage = null;
+      try {
+        gmail = await api.gmailStatus();
+      } catch (_) {
+        gmail = GmailStatus.disconnected;
+      }
     } on ApiException catch (error) {
       errorMessage = error.code == 'api_unreachable'
           ? t.apiDown
@@ -75,25 +114,16 @@ class BilloController extends ChangeNotifier {
     _notify();
   }
 
-  void selectPayable() {
-    final bills = home?.bills.where((bill) => bill.selectable) ?? const [];
-    selected
-      ..clear()
-      ..addAll(bills.map((bill) => bill.id));
-    _notify();
+  Future<StatementModel?> markPaid(String id) => _guard(() => api.markPaid(id));
+
+  Future<StatementModel?> undoPaid(String id) => _guard(() => api.undoPaid(id));
+
+  Future<void> rejectDetection(String id) async {
+    await _guard(() async {
+      await api.rejectDetection(id);
+      return true;
+    });
   }
-
-  void clearSelection() {
-    selected.clear();
-    _notify();
-  }
-
-  List<StatementModel> get selectedBills =>
-      home?.bills.where((bill) => selected.contains(bill.id)).toList() ??
-      const [];
-
-  int get selectedSatang =>
-      selectedBills.fold(0, (sum, bill) => sum + bill.fullDueSatang);
 
   Future<StatementModel?> importSample(String id) =>
       _guard(() => api.importSample(id));
@@ -125,39 +155,50 @@ class BilloController extends ChangeNotifier {
   Future<StatementModel?> confirmStatement(String id) =>
       _guard(() => api.confirmStatement(id));
 
-  Future<PaymentModel?> pay(List<String> ids) async {
-    final sorted = [...ids]..sort();
-    final fingerprint = sorted.join('\u0001');
-    final key = _payKey != null && _payFingerprint == fingerprint
-        ? _payKey!
-        : _newKey();
+  Future<bool> connectGmail(GmailAuth auth) async {
     busy = true;
     _notify();
     try {
-      final payment = await api.pay(sorted, key);
-      _payKey = null;
-      _payFingerprint = null;
-      selected.clear();
+      final code = await auth.requestReadonlyCode();
+      if (code == null || code.isEmpty) {
+        errorMessage = t.gmailCancelled;
+        return false;
+      }
+      await api.connectGmail(code);
       errorMessage = null;
       await refresh();
-      return payment;
+      return true;
+    } on GmailAuthException catch (error) {
+      errorMessage = error.code == 'not_configured'
+          ? t.gmailNotConfigured
+          : error.message;
+      return false;
     } on ApiException catch (error) {
-      final network = error.status == 0 || error.code == 'api_unreachable';
-      if (network) {
-        _payKey = key;
-        _payFingerprint = fingerprint;
-        errorMessage = t.networkDuringPay;
-      } else {
-        _payKey = null;
-        _payFingerprint = null;
-        errorMessage = error.message;
-      }
-      return null;
+      errorMessage = error.code == 'api_unreachable'
+          ? t.apiDown
+          : error.message;
+      return false;
     } finally {
       busy = false;
       _notify();
     }
   }
+
+  Future<void> disconnectGmail() async {
+    await _guard(() async {
+      await api.disconnectGmail();
+      return true;
+    });
+  }
+
+  Future<void> saveIssuerPassword(String issuer, String pdfPassword) async {
+    await _guard(() async {
+      await api.saveIssuerPassword(issuer, pdfPassword);
+      return true;
+    });
+  }
+
+  Future<SyncReport?> syncGmail() => _guard(() => api.syncGmail());
 
   Future<void> reset() async {
     await _guard(() async {
@@ -187,16 +228,6 @@ class BilloController extends ChangeNotifier {
       busy = false;
       _notify();
     }
-  }
-
-  String _newKey() {
-    final random = Random.secure();
-    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    String hex(int value) => value.toRadixString(16).padLeft(2, '0');
-    final text = bytes.map(hex).join();
-    return '${text.substring(0, 8)}-${text.substring(8, 12)}-${text.substring(12, 16)}-${text.substring(16, 20)}-${text.substring(20)}';
   }
 
   void _notify() {
