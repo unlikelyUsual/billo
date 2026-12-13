@@ -1,6 +1,6 @@
 # Billo
 
-Billo is a demo ledger for **Thai credit-card bills**: see what is due, review a statement, and pay several bills together. It is not a loan, a balance transfer, or debt refinancing.
+Billo tracks Thai credit-card bills and shows how they add up. It does not send payments. You mark a bill paid, or Billo notices a payment receipt in Gmail when the match is unambiguous.
 
 Amounts are integer **satang** (1 baht = 100 satang). Dates are civil dates in **Asia/Bangkok**. The interface is ready in English and Thai. Nothing in this build moves money, reads a mailbox, or stores a full card number.
 
@@ -30,7 +30,7 @@ npm ci
 npm run dev:api
 ```
 
-The API listens on `http://127.0.0.1:4317`. `DEMO_MODE=false` exits, because Supabase is not connected. Copy `.env.example` to `.env` only if you want to change the port or the demo date. Leave every secret blank.
+The API listens on `http://127.0.0.1:4317`. Copy `.env.example` to `.env` only if you want to change the port or the demo date. Leave every secret blank for the demo. Set `DEMO_MODE=false` only after creating a Supabase project (`docs/supabase-setup.md`).
 
 In another terminal:
 
@@ -46,16 +46,11 @@ On an Android emulator use `http://10.0.2.2:4317`. The Android manifest allows c
 
 The ledger is frozen on **8 November 2026** (Bangkok). Five cards are already open. One older Kasikorn bill is settled, so Activity is not empty.
 
-1. Home shows the open balance, the minimum, and what is due within 7 days. Bangkok Bank (9 Nov) and Kasikorn (12 Nov) are due soon. KTC still needs review, so it cannot be selected.
-2. Select Kasikorn, Bangkok Bank, and Krungsri, then review the payment. The legend comes from the API. Simulate it. Kasikorn settles, Bangkok Bank declines, Krungsri stays pending. The pending row says Billo will not retry it. Declined bills can be simulated again with a new payment. Pending bills cannot.
-3. Import the ttb sample or the marked sample PDF, edit the amounts, and confirm. Importing the same period again is rejected as a duplicate. An ordinary PDF stops with no guessed amount.
-4. Reset demo data on the About screen.
-
-| Issuer | Demo result |
-| --- | --- |
-| Kasikorn, SCB, KTC, ttb | Succeeds in the ledger |
-| Bangkok Bank | Declines |
-| Krungsri | Stays pending, and is not retried |
+1. Home shows the open balance, the minimum, and what is due within 7 days. Bangkok Bank (9 Nov) and Kasikorn (12 Nov) are due soon. KTC still needs review before you mark it paid.
+2. Open a confirmed bill and mark it paid, or undo that mark. A smaller amount stays partly paid.
+3. Insights shows what is still outstanding, what is due this month, and statement totals for recent months.
+4. Import the ttb sample or the marked sample PDF, edit the amounts, and confirm. Importing the same period again is rejected as a duplicate. An ordinary PDF stops with no guessed amount.
+5. Reset demo data on the About screen.
 
 ## Checks
 
@@ -82,14 +77,14 @@ Persist satang integers and `YYYY-MM-DD` Gregorian dates. Do not send floats. Th
 | --- | --- | --- |
 | Statements | Synthetic seed and samples | Reviewed import, or a licensed issuer feed |
 | PDF | One uncompressed marked sample. Everything else is unavailable | A checked parser per issuer. Never guess an amount |
-| Pay | Scripted result per issuer. `autoRetry` is always false | A licensed bill-pay partner with a definitive result |
-| Auth and database | None. Memory resets | Supabase Auth and the migration, behind the Node API |
+| Paying a bill | Not in this app. You mark it, or a Gmail receipt is matched | Still not a payment product |
+| Auth and database | None. Memory resets | Supabase Auth (Google) + Postgres migrations; Gmail refresh tokens encrypted on the API |
 | Gmail | Not connected | Only after Google verification for the restricted scope |
 | Card data | Last 4 digits, issuer, network | Still no raw PAN or CVV |
 
 ## Gmail
 
-This app does not connect to Gmail. If a later version reads statements from mail, `https://www.googleapis.com/auth/gmail.readonly` is a **restricted** scope. Google requires OAuth verification and, for restricted scopes, a security assessment before ordinary users can grant it. An unverified app is limited to test users and shows a warning screen. Do not request send or modify scopes. Do not store the raw message; keep the fields the person confirmed.
+The demo ledger does not need Gmail. A real connection uses `gmail.readonly`, which is a **restricted** scope. Setup, the 100 test-user cap, and the yearly security assessment are in `docs/gmail-setup.md`. The API stores the refresh token encrypted and does not return it. Statement PDFs are parsed only when the labeled fields are present. Disconnect revokes the token.
 
 ## Paying the card
 

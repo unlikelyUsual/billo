@@ -1,21 +1,21 @@
 import {
-  batchStatus,
-  countsAsOpen,
+  billStatus,
+  paidSatang,
+  remainingSatang,
+  type BillPayment,
+  type BillStatus,
+} from './bills';
+import {
   draftSchema,
   dueBucket,
   fingerprint,
   formatBangkokIso,
-  hashBody,
   isRealDate,
-  outcomeMessage,
-  payableReason,
   zodDetails,
-  type BatchStatus,
   type Draft,
   type DueBucket,
   type IssuerId,
   type Network,
-  type Outcome,
   type ReviewState,
   type SettlementState,
   type StatementSource,
@@ -30,6 +30,7 @@ export type CardRecord = {
   issuer: IssuerId;
   network: Network;
   last4: string;
+  creditLimitSatang: number | null;
 };
 
 export type StatementRecord = {
@@ -48,34 +49,6 @@ export type StatementRecord = {
   fingerprint: string;
 };
 
-export type PaymentItem = {
-  statementId: string;
-  issuer: IssuerId;
-  last4: string;
-  amountSatang: number;
-  status: Outcome;
-  simulatorCode: string;
-};
-
-export type PaymentRecord = {
-  id: string;
-  idempotencyKey: string;
-  createdAt: string;
-  autoRetry: false;
-  batchStatus: BatchStatus;
-  items: PaymentItem[];
-};
-
-type IdempotencyRecord =
-  | { state: 'in_progress'; hash: string }
-  | { state: 'done'; hash: string; statusCode: number; body: unknown };
-
-export type IdempotencyDecision =
-  | { type: 'start' }
-  | { type: 'replay'; statusCode: number; body: unknown }
-  | { type: 'conflict' }
-  | { type: 'in_progress' };
-
 export type StatementDto = {
   id: string;
   cardId: string;
@@ -92,22 +65,13 @@ export type StatementDto = {
   minDueSatang: number;
   currency: 'THB';
   reviewState: ReviewState;
-  settlementState: SettlementState;
+  status: BillStatus;
+  paidSatang: number;
+  remainingSatang: number;
+  payments: BillPayment[];
   source: StatementSource;
   dueBucket: DueBucket;
-};
-
-export type PaymentDto = {
-  id: string;
-  idempotencyKey: string;
-  createdAt: string;
-  autoRetry: false;
-  batchStatus: BatchStatus;
-  items: Array<
-    PaymentItem & {
-      outcomeMessage: string;
-    }
-  >;
+  creditLimitSatang: number | null;
 };
 
 const bucketRank: Record<DueBucket, number> = {
@@ -119,8 +83,7 @@ const bucketRank: Record<DueBucket, number> = {
 export class MemoryStore {
   readonly cards = new Map<string, CardRecord>();
   readonly statements = new Map<string, StatementRecord>();
-  readonly payments = new Map<string, PaymentRecord>();
-  private readonly idempotency = new Map<string, IdempotencyRecord>();
+  readonly billPayments: BillPayment[] = [];
   private importSeq = 1;
   private paymentSeq = 1;
 
@@ -138,13 +101,12 @@ export class MemoryStore {
   reset(): void {
     this.cards.clear();
     this.statements.clear();
-    this.payments.clear();
-    this.idempotency.clear();
+    this.billPayments.length = 0;
     this.importSeq = 1;
     this.paymentSeq = 1;
     const data = structuredClone(this.fixture);
     for (const card of data.cards) {
-      this.cards.set(card.id, card);
+      this.cards.set(card.id, { ...card, creditLimitSatang: card.creditLimitSatang ?? null });
     }
     for (const statement of data.statements) {
       const card = this.cards.get(statement.cardId);
@@ -156,6 +118,18 @@ export class MemoryStore {
         fingerprint: fingerprint(card.issuer, card.last4, statement.periodEnd),
       };
       this.statements.set(record.id, record);
+      if (statement.settlementState === 'settled') {
+        this.billPayments.push({
+          id: `manual_${statement.id}`,
+          statementId: statement.id,
+          userId: 'demo',
+          kind: 'manual',
+          state: 'applied',
+          amountSatang: statement.fullDueSatang,
+          paidOn: statement.dueDate,
+          gmailMessageId: null,
+        });
+      }
     }
     const seen = new Set<string>();
     for (const statement of this.statements.values()) {
@@ -163,41 +137,6 @@ export class MemoryStore {
         throw new Error(`Duplicate seed fingerprint ${statement.fingerprint}`);
       }
       seen.add(statement.fingerprint);
-    }
-    for (const payment of data.payments) {
-      const items: PaymentItem[] = payment.items.map((item) => {
-        const statement = this.statements.get(item.statementId);
-        if (!statement) {
-          throw new Error(`Seed payment references missing statement ${item.statementId}`);
-        }
-        if (item.amountSatang !== statement.fullDueSatang) {
-          throw new Error(`Seed payment amount does not match ${item.statementId}`);
-        }
-        const card = this.requireCard(statement.cardId);
-        return {
-          statementId: item.statementId,
-          issuer: card.issuer,
-          last4: card.last4,
-          amountSatang: item.amountSatang,
-          status: item.status,
-          simulatorCode: item.simulatorCode,
-        };
-      });
-      const record: PaymentRecord = {
-        id: payment.id,
-        idempotencyKey: payment.idempotencyKey,
-        createdAt: payment.createdAt,
-        autoRetry: false,
-        batchStatus: batchStatus(items.map((item) => item.status)),
-        items,
-      };
-      this.payments.set(record.id, record);
-      this.idempotency.set(payment.idempotencyKey, {
-        state: 'done',
-        hash: hashBody({ statementIds: items.map((item) => item.statementId) }),
-        statusCode: 201,
-        body: { payment: this.paymentDto(record) },
-      });
     }
   }
 
@@ -212,14 +151,7 @@ export class MemoryStore {
     gmail: 'not_connected';
     billPay: 'not_connected';
     pdfExtraction: 'marked-uncompressed-sample-only';
-    autoRetry: false;
-    simulator: Array<{
-      issuer: IssuerId;
-      nameEn: string;
-      nameTh: string;
-      outcome: Outcome;
-      outcomeCode: string;
-    }>;
+    issuers: Array<{ issuer: IssuerId; nameEn: string; nameTh: string }>;
   } {
     const issuers = Object.entries(this.fixture.issuers) as Array<
       [IssuerId, DemoFixture['issuers']['kbank']]
@@ -235,13 +167,10 @@ export class MemoryStore {
       gmail: 'not_connected',
       billPay: 'not_connected',
       pdfExtraction: 'marked-uncompressed-sample-only',
-      autoRetry: false,
-      simulator: issuers.map(([issuer, info]) => ({
+      issuers: issuers.map(([issuer, info]) => ({
         issuer,
         nameEn: info.nameEn,
         nameTh: info.nameTh,
-        outcome: info.outcome,
-        outcomeCode: info.outcomeCode,
       })),
     };
   }
@@ -269,20 +198,17 @@ export class MemoryStore {
     bills: StatementDto[];
   } {
     const bills = [...this.statements.values()]
-      .filter((statement) => statement.settlementState !== 'settled')
       .map((statement) => this.statementDto(statement))
+      .filter((statement) => statement.remainingSatang > 0)
       .sort((left, right) => {
         const rank = bucketRank[left.dueBucket] - bucketRank[right.dueBucket];
         if (rank !== 0) return rank;
         if (left.dueDate !== right.dueDate) return left.dueDate < right.dueDate ? -1 : 1;
         return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
       });
-    const open = [...this.statements.values()].filter((statement) => countsAsOpen(statement.settlementState));
-    const pending = [...this.statements.values()].filter(
-      (statement) => statement.settlementState === 'payment_pending',
-    );
-    const dueSoon = open.filter((statement) => dueBucket(statement.dueDate, this.today) === 'due_soon');
-    const overdue = open.filter((statement) => dueBucket(statement.dueDate, this.today) === 'overdue');
+    const open = bills.filter((statement) => statement.remainingSatang > 0);
+    const dueSoon = open.filter((statement) => statement.dueBucket === 'due_soon');
+    const overdue = open.filter((statement) => statement.status === 'overdue');
     return {
       demo: {
         today: this.today,
@@ -292,15 +218,15 @@ export class MemoryStore {
         amountUnit: 'satang',
       },
       totals: {
-        openFullDueSatang: sum(open, (statement) => statement.fullDueSatang),
+        openFullDueSatang: sum(open, (statement) => statement.remainingSatang),
         openMinDueSatang: sum(open, (statement) => statement.minDueSatang),
         openCount: open.length,
-        dueSoonFullDueSatang: sum(dueSoon, (statement) => statement.fullDueSatang),
+        dueSoonFullDueSatang: sum(dueSoon, (statement) => statement.remainingSatang),
         dueSoonCount: dueSoon.length,
-        overdueFullDueSatang: sum(overdue, (statement) => statement.fullDueSatang),
+        overdueFullDueSatang: sum(overdue, (statement) => statement.remainingSatang),
         overdueCount: overdue.length,
-        pendingFullDueSatang: sum(pending, (statement) => statement.fullDueSatang),
-        pendingCount: pending.length,
+        pendingFullDueSatang: 0,
+        pendingCount: 0,
         needsReviewCount: open.filter((statement) => statement.reviewState === 'needs_review').length,
       },
       bills,
@@ -310,15 +236,17 @@ export class MemoryStore {
   listCards(): Array<CardRecord & { issuerNameEn: string; issuerNameTh: string; openFullDueSatang: number; openStatementCount: number }> {
     return [...this.cards.values()]
       .map((card) => {
-        const open = [...this.statements.values()].filter(
-          (statement) => statement.cardId === card.id && countsAsOpen(statement.settlementState),
-        );
+        const open = [...this.statements.values()]
+          .filter((statement) => statement.cardId === card.id)
+          .map((statement) => this.statementDto(statement))
+          .filter((statement) => statement.remainingSatang > 0);
         const issuer = this.fixture.issuers[card.issuer];
         return {
           ...card,
           issuerNameEn: issuer.nameEn,
           issuerNameTh: issuer.nameTh,
-          openFullDueSatang: sum(open, (statement) => statement.fullDueSatang),
+          openFullDueSatang: sum(open, (statement) => statement.remainingSatang),
+          creditLimitSatang: card.creditLimitSatang,
           openStatementCount: open.length,
         };
       })
@@ -450,104 +378,89 @@ export class MemoryStore {
     return statement;
   }
 
-  beginIdempotency(key: string, hash: string): IdempotencyDecision {
-    const existing = this.idempotency.get(key);
-    if (!existing) {
-      this.idempotency.set(key, { state: 'in_progress', hash });
-      return { type: 'start' };
+  markPaid(id: string, input: { amountSatang?: number; paidOn?: string }): StatementDto {
+    const statement = this.requireStatement(id);
+    const dto = this.statementDto(statement);
+    const amount = input.amountSatang ?? dto.remainingSatang;
+    const paidOn = input.paidOn ?? this.today;
+    if (!isRealDate(paidOn)) throw new HttpError(400, 'validation_error', 'Paid date must be YYYY-MM-DD.');
+    if (!Number.isInteger(amount) || amount <= 0) {
+      throw new HttpError(400, 'validation_error', 'Amount must be a positive number of satang.');
     }
-    if (existing.state === 'in_progress') {
-      return { type: 'in_progress' };
+    if (amount > dto.remainingSatang) {
+      throw new HttpError(400, 'validation_error', 'Amount is above the remaining balance.');
     }
-    if (existing.hash !== hash) {
-      return { type: 'conflict' };
-    }
-    return { type: 'replay', statusCode: existing.statusCode, body: existing.body };
+    this.paymentSeq += 1;
+    this.billPayments.push({
+      id: `manual_${this.paymentSeq}`,
+      statementId: id,
+      userId: 'demo',
+      kind: 'manual',
+      state: 'applied',
+      amountSatang: amount,
+      paidOn,
+      gmailMessageId: null,
+    });
+    return this.statementDto(statement);
   }
 
-  completeIdempotency(key: string, statusCode: number, body: unknown): void {
-    const existing = this.idempotency.get(key);
-    if (!existing) {
-      throw new Error(`Missing idempotency record ${key}`);
-    }
-    this.idempotency.set(key, { state: 'done', hash: existing.hash, statusCode, body });
+  rejectDetection(id: string): boolean {
+    const payment = this.billPayments.find((item) => item.id === id && item.kind === 'detected' && item.state === 'applied');
+    if (!payment) return false;
+    payment.state = 'rejected';
+    return true;
   }
 
-  deleteIdempotency(key: string): void {
-    this.idempotency.delete(key);
-  }
-
-  createPayment(statementIds: readonly string[], idempotencyKey: string): PaymentRecord {
-    if (new Set(statementIds).size !== statementIds.length) {
-      throw new HttpError(400, 'validation_error', 'Select each statement only once.', [
-        { path: 'statementIds', code: 'duplicate_statement_id', message: 'Duplicate statement id.' },
-      ]);
-    }
-    const ordered = [...statementIds].sort();
-    const details: Array<{ statementId: string; reason: string }> = [];
-    const selected: StatementRecord[] = [];
-    for (const id of ordered) {
-      const statement = this.statements.get(id);
-      if (!statement) {
-        details.push({ statementId: id, reason: 'not_found' });
-        continue;
-      }
-      const reason = payableReason(statement);
-      if (reason) {
-        details.push({ statementId: id, reason });
-      } else {
-        selected.push(statement);
-      }
-    }
-    if (details.length > 0) {
-      throw new HttpError(409, 'statement_not_payable', 'One or more statements cannot be paid.', details);
-    }
-    const items: PaymentItem[] = selected.map((statement) => {
+  insightBills() {
+    return [...this.statements.values()].map((statement) => {
+      const dto = this.statementDto(statement);
       const card = this.requireCard(statement.cardId);
-      const issuer = this.fixture.issuers[card.issuer];
-      const status = issuer.outcome;
-      if (status === 'succeeded') statement.settlementState = 'settled';
-      else if (status === 'failed') statement.settlementState = 'payment_failed';
-      else statement.settlementState = 'payment_pending';
       return {
-        statementId: statement.id,
-        issuer: card.issuer,
-        last4: card.last4,
-        amountSatang: statement.fullDueSatang,
-        status,
-        simulatorCode: issuer.outcomeCode,
+        id: dto.id,
+        userId: 'demo',
+        issuer: dto.issuer,
+        issuerNameEn: dto.issuerNameEn,
+        issuerNameTh: dto.issuerNameTh,
+        last4: dto.last4,
+        network: dto.network,
+        cardId: dto.cardId,
+        statementDate: dto.statementDate,
+        dueDate: dto.dueDate,
+        fullDueSatang: dto.fullDueSatang,
+        minDueSatang: dto.minDueSatang,
+        reviewState: dto.reviewState,
+        source: dto.source,
+        creditLimitSatang: card.creditLimitSatang,
+        status: dto.status,
+        paidSatang: dto.paidSatang,
+        remainingSatang: dto.remainingSatang,
+        dueBucket: dto.dueBucket,
+        paidOn: dto.payments.find((payment) => payment.state === 'applied')?.paidOn ?? null,
       };
     });
-    const payment: PaymentRecord = {
-      id: `pay_${this.paymentSeq}`,
-      idempotencyKey,
-      createdAt: formatBangkokIso(this.clock()),
-      autoRetry: false,
-      batchStatus: batchStatus(items.map((item) => item.status)),
-      items,
-    };
-    this.paymentSeq += 1;
-    this.payments.set(payment.id, payment);
-    return payment;
   }
 
-  listPayments(): PaymentDto[] {
-    return [...this.payments.values()]
-      .map((payment) => this.paymentDto(payment))
-      .sort((left, right) => (left.createdAt < right.createdAt ? 1 : left.createdAt > right.createdAt ? -1 : 0));
-  }
-
-  getPayment(id: string): PaymentDto {
-    const payment = this.payments.get(id);
-    if (!payment) {
-      throw new HttpError(404, 'not_found', 'Payment not found.');
+  undoPaid(id: string): StatementDto {
+    const statement = this.requireStatement(id);
+    const manual = this.billPayments.filter(
+      (payment) => payment.statementId === id && payment.kind === 'manual' && payment.state === 'applied',
+    );
+    if (manual.length === 0) {
+      throw new HttpError(409, 'nothing_to_undo', 'There is no manual payment to undo.');
     }
-    return this.paymentDto(payment);
+    for (const payment of manual) payment.state = 'rejected';
+    return this.statementDto(statement);
   }
 
   statementDto(statement: StatementRecord): StatementDto {
     const card = this.requireCard(statement.cardId);
     const issuer = this.fixture.issuers[card.issuer];
+    const payments = this.billPayments.filter((payment) => payment.statementId === statement.id);
+    const ref = {
+      id: statement.id,
+      dueDate: statement.dueDate,
+      fullDueSatang: statement.fullDueSatang,
+    };
     return {
       id: statement.id,
       cardId: card.id,
@@ -564,23 +477,13 @@ export class MemoryStore {
       minDueSatang: statement.minDueSatang,
       currency: 'THB',
       reviewState: statement.reviewState,
-      settlementState: statement.settlementState,
+      status: billStatus(ref, payments, this.today),
+      paidSatang: paidSatang(statement.id, payments),
+      remainingSatang: remainingSatang(ref, payments),
+      payments,
       source: statement.source,
       dueBucket: dueBucket(statement.dueDate, this.today, this.fixture.dueSoonDays),
-    };
-  }
-
-  paymentDto(payment: PaymentRecord): PaymentDto {
-    return {
-      id: payment.id,
-      idempotencyKey: payment.idempotencyKey,
-      createdAt: payment.createdAt,
-      autoRetry: false,
-      batchStatus: payment.batchStatus,
-      items: payment.items.map((item) => ({
-        ...item,
-        outcomeMessage: outcomeMessage(item.status),
-      })),
+      creditLimitSatang: card.creditLimitSatang,
     };
   }
 
@@ -612,6 +515,7 @@ export class MemoryStore {
       issuer: draft.issuer,
       network: draft.network,
       last4: draft.last4,
+      creditLimitSatang: null,
     };
     this.cards.set(card.id, card);
     return card;

@@ -5,12 +5,12 @@
     "apps/api"
   ],
   "scripts": {
-    "dev:api": "npm run dev -w @billo/api",
-    "start:api": "npm run start -w @billo/api",
-    "build:api": "npm run build -w @billo/api",
-    "typecheck": "npm run typecheck -w @billo/api",
-    "test": "npm run test -w @billo/api",
-    "check": "npm run typecheck && npm test"
+    "dev:api": "npm --prefix apps/api run dev",
+    "start:api": "npm --prefix apps/api run start",
+    "build:api": "npm --prefix apps/api run build",
+    "typecheck": "npm --prefix apps/api run typecheck",
+    "test": "npm --prefix apps/api run test",
+    "check": "npm --prefix apps/api run typecheck && npm --prefix apps/api run test"
   },
   "engines": {
     "node": ">=22"

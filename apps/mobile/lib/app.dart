@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'auth.dart';
 import 'controller.dart';
+import 'gmail_auth.dart';
+import 'login_page.dart';
 import 'screens.dart';
 import 'theme.dart';
-import 'widgets.dart';
 
 class BilloScope extends InheritedNotifier<BilloController> {
   const BilloScope({
@@ -21,10 +23,20 @@ class BilloScope extends InheritedNotifier<BilloController> {
 }
 
 class BilloApp extends StatefulWidget {
-  const BilloApp({super.key, required this.api, this.localeCode = 'en'});
+  const BilloApp({
+    super.key,
+    required this.api,
+    this.gmailAuth = const DisabledGmailAuth(),
+    this.auth,
+    this.localeCode = 'en',
+    this.requireAuth = false,
+  });
 
   final BilloApi api;
+  final GmailAuth gmailAuth;
+  final BilloAuth? auth;
   final String localeCode;
+  final bool requireAuth;
 
   @override
   State<BilloApp> createState() => _BilloAppState();
@@ -33,13 +45,20 @@ class BilloApp extends StatefulWidget {
 class _BilloAppState extends State<BilloApp> {
   late final BilloController controller = BilloController(
     widget.api,
+    gmailAuth: widget.gmailAuth,
+    auth: widget.auth,
     localeCode: widget.localeCode,
+    requireAuth: widget.requireAuth,
   );
 
   @override
   void initState() {
     super.initState();
-    controller.refresh();
+    if (!controller.needsLogin) {
+      controller.refresh();
+    } else {
+      controller.loading = false;
+    }
   }
 
   @override
@@ -56,7 +75,13 @@ class _BilloAppState extends State<BilloApp> {
         debugShowCheckedModeBanner: false,
         title: 'Billo',
         theme: buildBilloTheme(),
-        home: const RootShell(),
+        home: ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) {
+            if (controller.needsLogin) return const LoginPage();
+            return const RootShell();
+          },
+        ),
       ),
     );
   }
@@ -76,60 +101,11 @@ class _RootShellState extends State<RootShell> {
   Widget build(BuildContext context) {
     final controller = BilloScope.of(context);
     final l10n = controller.t;
-    final pages = const [HomePage(), CardsPage(), ActivityPage()];
+    final pages = const [HomePage(), CardsPage(), InsightsPage()];
     return Scaffold(
       body: Column(
         children: [
           Expanded(child: pages[index]),
-          if (index == 0 && controller.selected.isNotEmpty)
-            Material(
-              key: const Key('pay-bar'),
-              color: BilloColors.spineDark,
-              child: SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              l10n.billsCount(controller.selected.length),
-                              style: const TextStyle(color: BilloColors.cream),
-                            ),
-                            MoneyText(
-                              controller.selectedSatang,
-                              style: const TextStyle(
-                                color: BilloColors.cream,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: BilloColors.cream,
-                          foregroundColor: BilloColors.spineDark,
-                        ),
-                        onPressed: () {
-                          final bills = controller.selectedBills;
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => PayPage(bills: bills),
-                            ),
-                          );
-                        },
-                        child: Text(l10n.reviewPayment),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
           NavigationBar(
             selectedIndex: index,
             onDestinationSelected: (value) => setState(() => index = value),
@@ -143,8 +119,8 @@ class _RootShellState extends State<RootShell> {
                 label: l10n.cards,
               ),
               NavigationDestination(
-                icon: const Icon(Icons.receipt_long),
-                label: l10n.activity,
+                icon: const Icon(Icons.insights_outlined),
+                label: l10n.insights,
               ),
             ],
           ),

@@ -3,13 +3,13 @@ import { z } from 'zod';
 
 import { HttpError } from './errors';
 
-export const ISSUER_IDS = ['kbank', 'scb', 'bbl', 'krungsri', 'ktc', 'ttb'] as const;
+export const ISSUER_IDS = ['kbank', 'scb', 'bbl', 'krungsri', 'ktc', 'ttb', 'uob', 'citi'] as const;
 export type IssuerId = (typeof ISSUER_IDS)[number];
 export type Network = 'visa' | 'mastercard';
 export type Outcome = 'succeeded' | 'failed' | 'pending';
 export type ReviewState = 'needs_review' | 'confirmed';
 export type SettlementState = 'open' | 'payment_pending' | 'settled' | 'payment_failed';
-export type StatementSource = 'seed' | 'sample_import' | 'pdf_import';
+export type StatementSource = 'seed' | 'sample_import' | 'pdf_import' | 'gmail';
 export type BatchStatus = 'succeeded' | 'failed' | 'partial' | 'action_required';
 export type DueBucket = 'overdue' | 'due_soon' | 'later';
 

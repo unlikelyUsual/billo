@@ -1,0 +1,67 @@
+{
+  "issuers": [
+    {
+      "issuer": "kbank",
+      "nameEn": "Kasikorn Bank",
+      "nameTh": "กสิกรไทย",
+      "fromIncludes": ["kasikornbank.com", "kplus"],
+      "subjectIncludes": ["payment received", "payment confirmation", "ชำระเงิน", "K PLUS", "bill payment"]
+    },
+    {
+      "issuer": "scb",
+      "nameEn": "SCB",
+      "nameTh": "ไทยพาณิชย์",
+      "fromIncludes": ["scb.co.th", "scbeasy"],
+      "subjectIncludes": ["payment received", "payment confirmation", "ชำระเงิน", "SCB Easy", "bill payment"]
+    },
+    {
+      "issuer": "bbl",
+      "nameEn": "Bangkok Bank",
+      "nameTh": "กรุงเทพ",
+      "fromIncludes": ["bangkokbank.com"],
+      "subjectIncludes": ["payment received", "payment confirmation", "ชำระเงิน", "bill payment"]
+    },
+    {
+      "issuer": "krungsri",
+      "nameEn": "Krungsri",
+      "nameTh": "กรุงศรี",
+      "fromIncludes": ["krungsri.com"],
+      "subjectIncludes": ["payment received", "payment confirmation", "ชำระเงิน", "bill payment"]
+    },
+    {
+      "issuer": "ktc",
+      "nameEn": "KTC",
+      "nameTh": "เคทีซี",
+      "fromIncludes": ["ktc.co.th"],
+      "subjectIncludes": ["payment received", "payment confirmation", "ชำระเงิน", "bill payment"]
+    },
+    {
+      "issuer": "ttb",
+      "nameEn": "ttb",
+      "nameTh": "ทีทีบี",
+      "fromIncludes": ["ttb.co.th"],
+      "subjectIncludes": ["payment received", "payment confirmation", "ชำระเงิน", "bill payment"]
+    },
+    {
+      "issuer": "uob",
+      "nameEn": "UOB",
+      "nameTh": "ยูโอบี",
+      "fromIncludes": ["uob.co.th"],
+      "subjectIncludes": ["payment received", "payment confirmation", "ชำระเงิน", "bill payment"]
+    },
+    {
+      "issuer": "citi",
+      "nameEn": "Citi",
+      "nameTh": "ซิตี้",
+      "fromIncludes": ["citibank.com", "citi.com"],
+      "subjectIncludes": ["payment received", "payment confirmation", "ชำระเงิน"]
+    },
+    {
+      "issuer": null,
+      "nameEn": "Krungthai",
+      "nameTh": "กรุงไทย",
+      "fromIncludes": ["krungthai.com"],
+      "subjectIncludes": ["NEXT", "bill payment", "ชำระเงิน"]
+    }
+  ]
+}

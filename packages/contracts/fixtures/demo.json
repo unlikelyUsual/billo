@@ -38,10 +38,22 @@
       "nameTh": "ทีทีบี",
       "outcome": "succeeded",
       "outcomeCode": "demo_settled"
+    },
+    "uob": {
+      "nameEn": "UOB",
+      "nameTh": "ยูโอบี",
+      "outcome": "succeeded",
+      "outcomeCode": "demo_settled"
+    },
+    "citi": {
+      "nameEn": "Citi",
+      "nameTh": "ซิตี้",
+      "outcome": "succeeded",
+      "outcomeCode": "demo_settled"
     }
   },
   "cards": [
-    { "id": "card_kbank", "issuer": "kbank", "network": "visa", "last4": "4412" },
+    { "id": "card_kbank", "issuer": "kbank", "network": "visa", "last4": "4412", "creditLimitSatang": 10000000 },
     { "id": "card_scb", "issuer": "scb", "network": "mastercard", "last4": "8831" },
     { "id": "card_bbl", "issuer": "bbl", "network": "visa", "last4": "2207" },
     { "id": "card_krungsri", "issuer": "krungsri", "network": "mastercard", "last4": "1190" },
